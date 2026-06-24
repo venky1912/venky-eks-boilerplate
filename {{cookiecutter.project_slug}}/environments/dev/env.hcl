@@ -1,5 +1,6 @@
 locals {
   environment = "dev"
-  region      = "{{ cookiecutter.aws_region }}"
-  project     = "{{ cookiecutter.project_slug }}"
+  node_min    = {{ cookiecutter.node_min_size_dev }}
+  node_max    = {{ cookiecutter.node_max_size_dev }}
+  node_desired = {{ cookiecutter.node_desired_size_dev }}
 }

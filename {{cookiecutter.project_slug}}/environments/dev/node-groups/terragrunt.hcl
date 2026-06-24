@@ -1,87 +1,65 @@
 include "root" {
-  path = find_in_parent_folders()
+  path = find_in_parent_folders("terragrunt.hcl")
 }
 
-terraform {
-  source = "git::https://github.com/venky1912/venky-terraform-module-eks.git?ref=v0.2.1//."
-
-  # Deploy node groups AFTER addons (CoreDNS/vpc-cni/kube-proxy must be ready)
-  extra_arguments "skip_cluster" {
-    commands = ["plan", "apply"]
-    arguments = [
-      "-target=aws_eks_node_group.this",
-    ]
-  }
+locals {
+  shared = read_terragrunt_config("${get_parent_terragrunt_dir()}/../shared.hcl")
+  env    = read_terragrunt_config(find_in_parent_folders("env.hcl"))
 }
 
 dependency "cluster" {
   config_path = "../cluster"
-
-  mock_outputs = {
-    cluster_name = "{{ cookiecutter.project_slug }}-dev"
-  }
+  mock_outputs = { cluster_name = "mock" }
   mock_outputs_allowed_terraform_commands = ["validate", "plan"]
 }
 
 dependency "addons" {
   config_path = "../addons"
-
-  mock_outputs = {
-    addon_arns = {}
-  }
-  mock_outputs_allowed_terraform_commands = ["validate", "plan"]
   skip_outputs = true
 }
 
-dependency "infra" {
-  config_path = "../../_infra_remote"
+terraform {
+  source = "${get_parent_terragrunt_dir()}/../modules/node-groups"
 
-  mock_outputs = {
-    private_subnet_ids  = ["subnet-1", "subnet-2", "subnet-3"]
-    eks_node_role_arn   = "arn:aws:iam::123456789012:role/mock-node"
+  after_hook "verify_nodes" {
+    commands = ["apply"]
+    execute  = ["kubectl", "get", "nodes", "-o", "wide"]
   }
-  mock_outputs_allowed_terraform_commands = ["validate", "plan"]
 }
 
 inputs = {
-  name             = "{{ cookiecutter.project_slug }}-dev"
-  cluster_version  = "{{ cookiecutter.cluster_version }}"
-  cluster_role_arn = "skip"
-  subnet_ids       = dependency.infra.outputs.private_subnet_ids
+  cluster_name = dependency.cluster.outputs.cluster_name
+  subnet_ids   = ["REPLACE_WITH_INFRA_OUTPUT"]
 
-  cluster_type = "{{ cookiecutter.cluster_type }}"
-  remote_network_config = null
-  hybrid_node_role_arn  = null
-
-  managed_node_groups = {
+  node_groups = {
     general = {
-      node_role_arn  = dependency.infra.outputs.eks_node_role_arn
+      node_role_arn  = "REPLACE_WITH_INFRA_OUTPUT"
       instance_types = ["{{ cookiecutter.node_instance_types_general }}"]
-      min_size       = {{ cookiecutter.node_min_size_dev }}
-      max_size       = {{ cookiecutter.node_max_size_dev }}
-      desired_size   = {{ cookiecutter.node_desired_size_dev }}
+      min_size       = local.env.locals.node_min
+      max_size       = local.env.locals.node_max
+      desired_size   = local.env.locals.node_desired
       disk_size      = 50
-      labels         = { workload = "general", environment = "dev" }
+      labels         = { workload = "general", environment = local.env.locals.environment }
     }
 {% if cookiecutter.enable_spot_nodes == 'yes' %}
     spot = {
-      node_role_arn  = dependency.infra.outputs.eks_node_role_arn
+      node_role_arn  = "REPLACE_WITH_INFRA_OUTPUT"
       instance_types = [{% for t in cookiecutter.node_instance_types_spot.split(',') %}"{{ t | trim }}"{% if not loop.last %}, {% endif %}{% endfor %}]
       capacity_type  = "SPOT"
       min_size       = 0
-      max_size       = {{ cookiecutter.node_max_size_dev }}
-      desired_size   = {{ cookiecutter.node_desired_size_dev }}
+      max_size       = local.env.locals.node_max
+      desired_size   = local.env.locals.node_desired
       disk_size      = 50
-      labels         = { workload = "spot", environment = "dev" }
+      labels         = { workload = "spot", environment = local.env.locals.environment }
       taints         = [{ key = "spot", effect = "NO_SCHEDULE" }]
     }
 {% endif %}
   }
 
   tags = {
-    Project     = "{{ cookiecutter.project_name }}"
-    Environment = "dev"
-    Owner       = "{{ cookiecutter.owner }}"
+    Project     = local.shared.locals.project
+    Environment = local.env.locals.environment
+    Owner       = local.shared.locals.owner
     ManagedBy   = "terragrunt"
   }
 }

@@ -1,0 +1,11 @@
+variable "cluster_name" { type = string }
+variable "cluster_version" { type = string }
+variable "cluster_role_arn" { type = string }
+variable "subnet_ids" { type = list(string) }
+variable "security_group_ids" { type = list(string) }
+variable "cluster_type" { type = string }
+variable "cluster_endpoint_public_access" { type = bool }
+variable "kms_key_arn" { type = string }
+variable "remote_network_config" { type = any }
+variable "hybrid_node_role_arn" { type = string }
+variable "tags" { type = map(string) }
