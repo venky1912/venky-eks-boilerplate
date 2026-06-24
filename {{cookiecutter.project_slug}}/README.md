@@ -1,49 +1,53 @@
-# {{ cookiecutter.project_name }} - EKS Cluster
+# {{ cookiecutter.project_name }} - EKS
 
-EKS cluster deployment for **{{ cookiecutter.project_name }}** using Terragrunt.
+## Structure
 
-## Prerequisites
-
-- Infrastructure deployed via [venky-infra-boilerplate](https://github.com/venky1912/venky-infra-boilerplate)
-- Terraform >= 1.5.0, Terragrunt >= 0.68, kubectl >= 1.28, AWS CLI >= 2.x
+```
+modules/           ← Terraform code (.tf)
+  cluster/         ← EKS control plane
+  addons/          ← CoreDNS, vpc-cni, kube-proxy, EBS CSI
+  node-groups/     ← Managed node groups
+  karpenter/       ← Karpenter autoscaler
+  tags/            ← Consistent tagging
+shared.hcl         ← Common defaults (cluster version, addons config)
+environments/      ← Terragrunt configs per env
+  dev/env.hcl      ← Dev-specific (node sizes)
+  dev/cluster/
+  dev/addons/
+  dev/node-groups/
+  dev/karpenter/
+```
 
 ## Deploy Order
 
 ```
-1. cluster   → EKS control plane
-2. addons    → CoreDNS, vpc-cni, kube-proxy (BEFORE nodes)
-3. node-groups → Managed node groups (general + spot)
+1. cluster     → EKS control plane + kubeconfig hook
+2. addons      → CoreDNS, vpc-cni, kube-proxy + verify hook
+3. node-groups → General + spot nodes + verify hook
+4. karpenter   → Autoscaler infra (SQS, IAM, EventBridge)
 ```
 
 ## Usage
 
 ```bash
-# Create state backend
 ./scripts/create-backend.sh dev
-
-# Deploy (in order)
 make deploy ENV=dev
-
-# Or step by step:
-make plan ENV=dev
-make deploy ENV=dev
-make kubeconfig ENV=dev
 ```
 
 ## Pipeline
 
 | Trigger | Target |
 |---------|--------|
-| Any branch push | Deploy **dev** |
-| Merge to main | Deploy **staging** |
-| Tag v* | Deploy **prod** |
+| Any branch | dev |
+| main | staging |
+| Tag v* | prod |
 
-## Configuration
+## Terragrunt Hooks
 
-| Setting | Value |
-|---------|-------|
-| Cluster Version | {{ cookiecutter.cluster_version }} |
-| Cluster Type | {{ cookiecutter.cluster_type }} |
-| General Nodes | {{ cookiecutter.node_instance_types_general }} |
-{% if cookiecutter.enable_spot_nodes == 'yes' %}| Spot Nodes | {{ cookiecutter.node_instance_types_spot }} |{% endif %}
-{% if cookiecutter.enable_hybrid == 'yes' %}| Hybrid Nodes | enabled ({{ cookiecutter.remote_node_cidrs }}) |{% endif %}
+| Hook | Stage | Action |
+|------|-------|--------|
+| kubeconfig | after cluster apply | `aws eks update-kubeconfig` |
+| coredns_prefer_close | after cluster apply | Patch CoreDNS topology spread |
+| verify_coredns | after addons apply | `kubectl rollout status coredns` |
+| verify_kube_dns | after addons apply | `kubectl get svc kube-dns` |
+| verify_nodes | after node-groups apply | `kubectl get nodes` |

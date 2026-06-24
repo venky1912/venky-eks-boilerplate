@@ -1,4 +1,4 @@
-"""Post-generation hook: creates staging and prod environments from dev."""
+"""Post-gen: creates staging/prod from dev with adjusted env.hcl."""
 import os
 import shutil
 
@@ -16,45 +16,27 @@ DEPLOY_PROD = "{{ cookiecutter.deploy_prod }}"
 ENV_DIR = "environments"
 
 
-def write_env_hcl(dst, target_env):
-    env_hcl = os.path.join(dst, "env.hcl")
+def write_env_hcl(dst, env, node_min, node_max, node_desired):
     lines = [
         "locals {",
-        '  environment = "' + target_env + '"',
-        '  region      = "' + REGION + '"',
-        '  project     = "' + PROJECT_SLUG + '"',
+        '  environment = "' + env + '"',
+        "  node_min    = " + node_min,
+        "  node_max    = " + node_max,
+        "  node_desired = " + node_desired,
         "}",
         "",
     ]
-    with open(env_hcl, "w") as f:
+    with open(os.path.join(dst, "env.hcl"), "w") as f:
         f.write(chr(10).join(lines))
 
 
 def generate_env(target_env, node_min, node_max, node_desired):
     src = os.path.join(ENV_DIR, "dev")
     dst = os.path.join(ENV_DIR, target_env)
-
     if os.path.exists(dst):
         shutil.rmtree(dst)
     shutil.copytree(src, dst)
-
-    for root, dirs, files in os.walk(dst):
-        for fname in files:
-            fpath = os.path.join(root, fname)
-            with open(fpath, "r") as f:
-                content = f.read()
-
-            content = content.replace(PROJECT_SLUG + "-dev", PROJECT_SLUG + "-" + target_env)
-            content = content.replace('environment = "dev"', 'environment = "' + target_env + '"')
-            content = content.replace('Environment = "dev"', 'Environment = "' + target_env + '"')
-            content = content.replace("min_size       = " + NODE_MIN_DEV, "min_size       = " + node_min)
-            content = content.replace("max_size       = " + NODE_MAX_DEV, "max_size       = " + node_max)
-            content = content.replace("desired_size   = " + NODE_DESIRED_DEV, "desired_size   = " + node_desired)
-
-            with open(fpath, "w") as f:
-                f.write(content)
-
-    write_env_hcl(dst, target_env)
+    write_env_hcl(dst, target_env, node_min, node_max, node_desired)
 
 
 if DEPLOY_STAGING == "yes":
